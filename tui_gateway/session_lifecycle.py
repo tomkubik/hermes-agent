@@ -362,13 +362,43 @@ def _release_hosted_room_turn_slot(session: dict) -> None:
         _release_active_session_slot(session)
 
 
+def _gateway_live_lease_ids(*, exclude=None) -> set[str]:
+    """Snapshot active-session lease ids held by in-flight messaging-lane turns in this process.
+
+    In the unified/multiplexed gateway ``GatewayRunner`` shares a PID with ``tui_gateway``;
+    vouching for its live turn leases stops the TUI orphan sweep and liveness guards from
+    reclaiming them mid-turn once they outlive ``_SELF_ORPHAN_GRACE_SECONDS`` (#164745).
+    """
+    import sys
+
+    gateway_run = sys.modules.get("gateway.run")
+    runner_ref = getattr(gateway_run, "_gateway_runner_ref", None)
+    runner = runner_ref() if callable(runner_ref) else None
+    sessions = runner.__dict__.get("_sessions") if runner is not None else None
+    if not isinstance(sessions, dict):
+        return set()
+    live: set[str] = set()
+    for state in sessions.copy().values():
+        turn = getattr(state, "turn", None)
+        lease = getattr(turn, "lease", None)
+        if lease is None or lease is exclude or getattr(lease, "released", False):
+            continue
+        lease_id = getattr(lease, "lease_id", None)
+        if lease_id:
+            live.add(str(lease_id))
+    return live
+
+
 def _own_live_lease_ids(*, exclude=None) -> set[str]:
-    """Snapshot leases still backed by this process's live session records (plus leases deferred past a
-    close for an unsettled isolated turn — still ours until the child settles)."""
+    """Snapshot leases still backed by this process's live session records (TUI/Desktop sessions,
+    leases deferred past a close for an unsettled isolated turn, and in-flight messaging-lane
+    turns sharing this PID)."""
     with _sessions_lock:
-        return {str(lease.lease_id) for session in _sessions.values()
-                if (lease := session.get("active_session_lease")) is not None and lease is not exclude
-                } | set(_deferred_active_session_leases)
+        tui_leases = {
+            str(lease.lease_id) for session in _sessions.values()
+            if (lease := session.get("active_session_lease")) is not None and lease is not exclude
+        } | set(_deferred_active_session_leases)
+    return tui_leases | _gateway_live_lease_ids(exclude=exclude)
 
 
 @contextlib.contextmanager
