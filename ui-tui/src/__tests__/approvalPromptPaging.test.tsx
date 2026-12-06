@@ -79,4 +79,85 @@ describe('ApprovalPrompt long commands', () => {
     instance.unmount()
     instance.cleanup()
   })
+
+  it('defaults selection to deny so typing "no" + Enter never approves a dangerous command', async () => {
+    const onChoice = vi.fn()
+    const stdin = new FakeInput()
+    const stdout = Object.assign(new PassThrough(), { columns: 80, isTTY: false, rows: 40 })
+
+    const instance = renderSync(
+      <ApprovalPrompt
+        cols={80}
+        onChoice={onChoice}
+        onTell={vi.fn()}
+        req={{ command: 'rm -rf build', description: 'recursive delete', requestId: 'r2' }}
+        t={DEFAULT_THEME}
+      />,
+      {
+        patchConsole: false,
+        stdin: stdin as unknown as NodeJS.ReadStream,
+        stdout: stdout as unknown as NodeJS.WriteStream
+      }
+    )
+
+    await settle()
+    stdin.send('n')
+    stdin.send('o')
+    stdin.send('\r')
+    await settle()
+
+    expect(onChoice).toHaveBeenCalledTimes(1)
+    expect(onChoice).toHaveBeenCalledWith('deny')
+
+    instance.unmount()
+    instance.cleanup()
+  })
+
+  it('resets selection back to deny when a new approval request arrives', async () => {
+    const onChoice = vi.fn()
+    const stdin = new FakeInput()
+    const stdout = Object.assign(new PassThrough(), { columns: 80, isTTY: false, rows: 40 })
+
+    const instance = renderSync(
+      <ApprovalPrompt
+        cols={80}
+        onChoice={onChoice}
+        onTell={vi.fn()}
+        req={{ command: 'rm -rf first', description: 'recursive delete', requestId: 'r3' }}
+        t={DEFAULT_THEME}
+      />,
+      {
+        patchConsole: false,
+        stdin: stdin as unknown as NodeJS.ReadStream,
+        stdout: stdout as unknown as NodeJS.WriteStream
+      }
+    )
+
+    await settle()
+    // Move selection up off Deny toward Allow once, then receive a new prompt request.
+    stdin.send('\x1b[A')
+    stdin.send('\x1b[A')
+    stdin.send('\x1b[A')
+    await settle()
+
+    instance.rerender(
+      <ApprovalPrompt
+        cols={80}
+        onChoice={onChoice}
+        onTell={vi.fn()}
+        req={{ command: 'rm -rf second', description: 'recursive delete', requestId: 'r4' }}
+        t={DEFAULT_THEME}
+      />
+    )
+    await settle()
+
+    stdin.send('\r')
+    await settle()
+
+    expect(onChoice).toHaveBeenCalledTimes(1)
+    expect(onChoice).toHaveBeenCalledWith('deny')
+
+    instance.unmount()
+    instance.cleanup()
+  })
 })

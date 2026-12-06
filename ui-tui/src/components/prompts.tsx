@@ -59,6 +59,16 @@ export function approvalRows(req: ApprovalReq): readonly ApprovalChoice[] {
   return opts.includes('deny') ? [...opts, 'tell'] : opts
 }
 
+/**
+ * Default cursor index for an approval prompt: fail closed on `deny` so a bare
+ * Enter — or typing "no" + Enter — never approves a dangerous command (#164738).
+ */
+export function initialApprovalSelection(opts: readonly ApprovalChoice[]): number {
+  const denyIdx = opts.indexOf('deny')
+
+  return denyIdx >= 0 ? denyIdx : Math.max(0, opts.length - 1)
+}
+
 type ApprovalKey = {
   downArrow?: boolean
   escape?: boolean
@@ -67,7 +77,10 @@ type ApprovalKey = {
 }
 
 type ApprovalAction =
-  { kind: 'choose'; choice: ApprovalChoice } | { kind: 'move'; delta: -1 | 1 } | { kind: 'noop' } | { kind: 'page' }
+  | { kind: 'choose'; choice: ApprovalChoice }
+  | { kind: 'move'; delta: -1 | 1 }
+  | { kind: 'noop' }
+  | { kind: 'page' }
 
 /**
  * Pure key-dispatch for the approval prompt — exported so the regression
@@ -118,13 +131,18 @@ export function approvalAction(
 
 export function ApprovalPrompt({ cols = 80, onChoice, onTell, req, t }: ApprovalPromptProps) {
   const T = useT()
-  const [sel, setSel] = useState(0)
+  const opts = approvalRows(req)
+  const [sel, setSel] = useState(() => initialApprovalSelection(opts))
   const [page, setPage] = useState(0)
   const [telling, setTelling] = useState(false)
   const [instruction, setInstruction] = useState('')
-  const opts = approvalRows(req)
 
-  useEffect(() => setPage(0), [req])
+  useEffect(() => {
+    setSel(initialApprovalSelection(approvalRows(req)))
+    setPage(0)
+    setTelling(false)
+    setInstruction('')
+  }, [req])
 
   useInput((ch, key) => {
     if (telling) {

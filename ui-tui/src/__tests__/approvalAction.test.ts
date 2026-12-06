@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { approvalAction, approvalOptions } from '../components/prompts.js'
+import { approvalAction, approvalOptions, approvalRows, initialApprovalSelection } from '../components/prompts.js'
 
 describe('approvalAction — pure key dispatch for ApprovalPrompt', () => {
   it('maps Esc to deny — parity with global Ctrl+C cancellation', () => {
@@ -91,5 +91,16 @@ describe('approvalAction — pure key dispatch for ApprovalPrompt', () => {
         requestId: 'req-3'
       })
     ).toEqual(['once', 'session', 'always', 'deny'])
+  })
+
+  it('defaults initial selection to deny across every prompt layout', () => {
+    const base = { command: 'rm -rf build', description: 'recursive delete', requestId: 'req-4' }
+    const full = approvalRows(base)
+    const noAlways = approvalRows({ ...base, allowPermanent: false })
+    const smart = approvalRows({ ...base, smartDenied: true })
+
+    expect(full[initialApprovalSelection(full)]).toBe('deny')
+    expect(noAlways[initialApprovalSelection(noAlways)]).toBe('deny')
+    expect(smart[initialApprovalSelection(smart)]).toBe('deny')
   })
 })
